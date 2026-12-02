@@ -8,6 +8,8 @@ import { build as bundle } from "esbuild";
 import { marked, Renderer } from "marked";
 import sanitizeHtml from "sanitize-html";
 import sharp from "sharp";
+import { honors, volunteering } from "./portfolio-content.mjs";
+import { renderPortfolioPages } from "./portfolio-pages.mjs";
 
 const SITE = "https://ronakbuilds.tech";
 const USER = "fourtysevencode";
@@ -183,7 +185,7 @@ function renderReadme(markdown, repo, file) {
     renderer.code = (code, infostring, escaped) => {
         const language = (infostring || "").trim().split(/\s+/, 1)[0].toLowerCase();
         if (language !== "mermaid") return defaultCode(code, infostring, escaped);
-        return `<div class="mermaid" role="img" aria-label="Mermaid diagram">${escapeHtml(code)}</div>`;
+        return `<pre class="mermaid-source"><code>${escapeHtml(code)}</code></pre>`;
     };
 
     return sanitizeHtml(marked.parse(markdown, { gfm: true, renderer }), {
@@ -192,6 +194,7 @@ function renderReadme(markdown, repo, file) {
             a: ["href", "title", "target", "rel"],
             img: ["src", "alt", "title", "width", "height", "align", "loading", "decoding"],
             input: ["type", "checked", "disabled"],
+            pre: ["class"],
             p: aligned,
             div: ["class", "role", "aria-label", ...aligned],
             h1: aligned, h2: aligned, h3: aligned, th: aligned, td: aligned
@@ -396,28 +399,19 @@ ${repo.readmeHtml}
         </main>
     </div>
 
-    <script type="module">
-        import { viewscreenMermaid } from "/assets/viewscreen-mermaid.js";
-
-        for (const diagram of document.querySelectorAll(".mermaid")) {
-            viewscreenMermaid(diagram, {
-                onSizeSuggestion(_width, height) {
-                    diagram.style.height = height + "px";
-                }
-            });
-        }
-    </script>
+    ${repo.readmeHtml.includes('<pre class="mermaid-source">') ? '<script type="module" src="/assets/diagrams/project-diagrams.js"></script>' : ""}
 </body>
 </html>
 `;
 }
 
-function sitemapXml(projects) {
+function sitemapXml(projects, portfolioPages) {
     const latest = projects.map((p) => p.pushed_at).sort().at(-1)?.slice(0, 10);
     const entries = [
         { loc: `${SITE}/` },
         { loc: `${SITE}/projects/`, lastmod: latest },
-        ...projects.map((p) => ({ loc: `${SITE}/projects/${p.slug}/`, lastmod: p.pushed_at.slice(0, 10) }))
+        ...projects.map((p) => ({ loc: `${SITE}/projects/${p.slug}/`, lastmod: p.pushed_at.slice(0, 10) })),
+        ...portfolioPages.map((page) => ({ loc: `${SITE}${page.path}` }))
     ];
 
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -425,6 +419,27 @@ function sitemapXml(projects) {
 ${entries.map((e) => `    <url><loc>${e.loc}</loc>${e.lastmod ? `<lastmod>${e.lastmod}</lastmod>` : ""}</url>`).join("\n")}
 </urlset>
 `;
+}
+
+function llmsTxt(projects, portfolioPages) {
+    const pageLinks = portfolioPages.map((page) => `- [${page.title}](${SITE}${page.path}): ${page.description}`);
+    const projectLinks = projects.map((project) => `- [${project.name}](${SITE}/projects/${project.slug}/)`);
+    return [
+        `# ${AUTHOR}`,
+        "",
+        "> Personal portfolio with project READMEs, honors and volunteering.",
+        "",
+        "## Portfolio",
+        "",
+        `- [Home](${SITE}/)`,
+        ...pageLinks,
+        "",
+        "## Projects",
+        "",
+        `- [Projects index](${SITE}/projects/)`,
+        ...projectLinks,
+        ""
+    ].join("\n");
 }
 
 /* Icons */
@@ -478,11 +493,14 @@ await rm(DIST, { recursive: true, force: true });
 await cp(SRC, DIST, { recursive: true });
 await writeIcons();
 await bundle({
-    entryPoints: ["node_modules/viewscreen-mermaid/index.js"],
+    entryPoints: [fileURLToPath(new URL("scripts/project-diagrams.js", ROOT))],
     bundle: true,
     format: "esm",
+    splitting: true,
+    chunkNames: "chunks/[name]-[hash]",
+    loader: { ".svg": "text" },
     minify: true,
-    outfile: fileURLToPath(new URL("assets/viewscreen-mermaid.js", DIST))
+    outdir: fileURLToPath(new URL("assets/diagrams/", DIST))
 });
 
 // src/projects.html is a template: the finished page goes to dist/projects/index.html (/projects/)
@@ -517,7 +535,17 @@ for (const project of projects) {
     await writeFile(new URL("index.html", dir), projectPageHtml(project));
 }
 
-await writeFile(new URL("sitemap.xml", DIST), sitemapXml(projects));
+const portfolioPages = renderPortfolioPages({
+    honors, volunteering, site: SITE, author: AUTHOR, escapeHtml, jsonLd, iconTags: ICON_TAGS
+});
+for (const page of portfolioPages) {
+    const dir = new URL(`.${page.path}`, DIST);
+    await mkdir(dir, { recursive: true });
+    await writeFile(new URL("index.html", dir), page.html);
+}
+
+await writeFile(new URL("sitemap.xml", DIST), sitemapXml(projects, portfolioPages));
+await writeFile(new URL("llms.txt", DIST), llmsTxt(projects, portfolioPages));
 await writeFile(new URL("robots.txt", DIST), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`);
 
 console.log("Built dist/");

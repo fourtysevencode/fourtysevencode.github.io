@@ -284,6 +284,24 @@ h1 {
     background: #d6d6d6;
 }
 
+.honor-preview {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: contain;
+    background: var(--background);
+    border-radius: 4px;
+}
+
+.honor-photo {
+    display: block;
+    width: auto;
+    margin: 0 auto 24px;
+    max-height: 85vh;
+    border-radius: 4px;
+}
+
 /* Rendered markdown */
 
 .markdown {
@@ -368,6 +386,12 @@ h1 {
     overflow: hidden;
 }
 
+.markdown .mermaid > div:first-child > svg {
+    display: block;
+    margin: 0 auto;
+    transform-origin: 0 0;
+}
+
 .markdown .mermaid .panel {
     bottom: 0.5ex;
     display: grid;
@@ -449,6 +473,10 @@ h1 {
 }
 
 @media (max-width: 600px) {
+    .volunteering-title {
+        font-size: min(56px, 15vw);
+    }
+
     .markdown .mermaid {
         margin-right: -8px;
         margin-left: -8px;

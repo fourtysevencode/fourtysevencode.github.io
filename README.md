@@ -18,9 +18,13 @@ Each project gets a card showing its description, topics, stars and links to Git
 
 Every listed repo also gets its own page at `ronakbuilds.tech/projects/<project>/` with the full README rendered on it. The README markdown is turned into HTML and sanitized. Relative image and link paths are rewritten to point back at the repo on GitHub, so screenshots and docs links still work.
 
-Mermaid fenced code blocks use GitHub's `viewscreen-mermaid` renderer on these project pages, including its native dark-mode rendering and pan/zoom control panel.
+Project pages with Mermaid diagrams load a local renderer with the site's dark theme and pan/zoom controls. The diagram source stays readable if JavaScript is unavailable or a diagram cannot be rendered.
 
-These pages are plain static HTML, so search engines can read them. The build also writes the page metadata, structured data, a `sitemap.xml` and a `robots.txt`.
+### Honors and volunteering
+
+The cards on `/honors/` link to individual awards with their photos. The text for these pages and `/volunteering/` lives in `scripts/portfolio-content.mjs`. The award photos live in `src/assets/honors/`.
+
+The build writes the portfolio as static HTML with page metadata and structured data. It also generates `sitemap.xml`, `robots.txt` and a Markdown index at `/llms.txt`.
 
 ### Icons from one file
 
