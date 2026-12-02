@@ -132,7 +132,11 @@
         }
 
         nav ul {
-            gap: clamp(18px, 3.5vh, 32px);
+            display: grid;
+            grid-auto-flow: column;
+            grid-template-rows: repeat(3, auto);
+            column-gap: clamp(48px, 8vw, 120px);
+            row-gap: clamp(18px, 3.5vh, 32px);
         }
 
         /* Menu items (links and buttons share one look) */
@@ -158,6 +162,13 @@
 
         nav .menu-item {
             font-size: clamp(30px, 4vw, 48px);
+        }
+
+        @media (max-width: 600px) {
+            nav ul {
+                display: flex;
+                gap: clamp(18px, 3.5vh, 32px);
+            }
         }
 
         .arrow {
@@ -375,7 +386,7 @@
     </main>
 
     <p class="hint" aria-hidden="true">
-        <kbd>↑</kbd> <kbd>↓</kbd> Select &nbsp;·&nbsp; <kbd>Enter</kbd> Open
+        <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> Select &nbsp;·&nbsp; <kbd>Enter</kbd> Open
     </p>
 
     <dialog class="contact" id="contact" aria-labelledby="contact-title">
@@ -455,16 +466,19 @@
 
         // Arrow keys move through whichever menu is on screen, like a game menu
         document.addEventListener("keydown", (event) => {
-            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
 
             const scope = document.querySelector("dialog[open]") || document.getElementById("menu");
             const items = [...scope.querySelectorAll(".menu-item")];
             event.preventDefault();
 
             const current = items.indexOf(document.activeElement);
-            const step = event.key === "ArrowDown" ? 1 : -1;
+            const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
+            const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+            const columns = scope.id === "menu" && window.matchMedia("(min-width: 601px)").matches;
+            const step = (forward ? 1 : -1) * (horizontal && columns ? 3 : 1);
             const next = current === -1
-                ? (step === 1 ? 0 : items.length - 1)
+                ? (forward ? 0 : items.length - 1)
                 : (current + step + items.length) % items.length;
 
             items[next].focus();
