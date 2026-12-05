@@ -6,9 +6,10 @@ Source for my personal site, [ronakbuilds.tech](https://ronakbuilds.tech). It's 
 
 ### The projects page builds itself
 
-I don't keep a list of projects anywhere. On every build, `scripts/build.mjs` asks the GitHub API for all my public repos and decides which ones belong on the page:
+I don't keep a list of projects anywhere. On every build, `scripts/build.mjs` asks the GitHub API for my public repos and pinned projects:
 
-- **Needs a real README.** A repo is listed only if its README has at least 600 characters of actual writing across three or more paragraphs. Badges, images, links and markdown symbols don't count, so empty or placeholder repos stay off the page.
+- **README requirement for unpinned repos.** An unpinned repo is listed if its README has at least 600 characters of actual writing across three or more paragraphs. Badges, images, links and markdown symbols don't count.
+- **Pinned contributions.** Public pinned repos I own or have contributed commits to are listed even if their README is short or missing. GitHub's contributors API verifies contributions to repos owned by others.
 - **Pinned first.** Repos pinned on my GitHub profile come first, in the same order as on the profile. Everything else follows, newest first.
 - **Some repos are always hidden.** Repos named in `HIDDEN` (like this one) are skipped no matter what their README says.
 

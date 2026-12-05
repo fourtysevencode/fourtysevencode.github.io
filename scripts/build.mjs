@@ -1,5 +1,5 @@
 // Builds the static site into dist/.
-// Fetches public repos, keeps the ones with a detailed README, puts pinned repos
+// Fetches public repos, keeps detailed READMEs and eligible pins, puts pinned repos
 // first, and writes the /projects/ listing plus one crawlable page per project.
 
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -26,12 +26,12 @@ const HIDDEN = [`${USER}.github.io`];
 
 // Used only if pinned repos can't be read from GitHub or the backup service
 const PINNED_FALLBACK = [
-    "RakshAI",
-    "what-do-i-wear-today",
-    "pyprobe",
-    "whats-above-me",
-    "My-Data-Center",
-    "prodo"
+    `${USER}/pyprobe`,
+    `${USER}/what-do-i-wear-today`,
+    `${USER}/RakshAI`,
+    `${USER}/whats-above-me`,
+    `${USER}/prodo`,
+    "Stawberrymind/super_huangs"
 ];
 
 const ROOT = new URL("../", import.meta.url);
@@ -85,6 +85,7 @@ async function github(path) {
         headers: { Accept: "application/vnd.github+json", ...HEADERS }
     });
     if (response.status === 404) return null;
+    if (response.status === 204) return [];
     if (!response.ok) {
         throw new Error(`GitHub returned ${response.status} for ${path}: ${await response.text()}`);
     }
@@ -104,10 +105,8 @@ async function fetchRepos() {
     return all.filter((repo) => !repo.private && !hidden.has(repo.name.toLowerCase()));
 }
 
-// Pinned repo names, in profile order. GitHub's GraphQL API first, then a backup service.
+// Pinned repository identities, in profile order. GitHub first, then a backup service.
 async function fetchPinned() {
-    const isMine = (owner) => owner?.toLowerCase() === USER.toLowerCase();
-
     if (TOKEN) {
         try {
             const response = await fetch("https://api.github.com/graphql", {
@@ -117,7 +116,7 @@ async function fetchPinned() {
                     query: `query ($login: String!) {
                         user(login: $login) {
                             pinnedItems(first: 6, types: REPOSITORY) {
-                                nodes { ... on Repository { name owner { login } } }
+                                nodes { ... on Repository { nameWithOwner } }
                             }
                         }
                     }`,
@@ -127,7 +126,7 @@ async function fetchPinned() {
             const nodes = (await response.json())?.data?.user?.pinnedItems?.nodes;
             if (Array.isArray(nodes)) {
                 console.log("Pinned repos: from GitHub GraphQL");
-                return nodes.filter((node) => isMine(node.owner?.login)).map((node) => node.name);
+                return nodes.map((node) => node.nameWithOwner).filter(Boolean);
             }
         } catch {
             // Fall through to the backup service
@@ -139,7 +138,7 @@ async function fetchPinned() {
         const list = await response.json();
         if (response.ok && Array.isArray(list)) {
             console.log("Pinned repos: from pinned.berrysauce.dev");
-            return list.filter((repo) => !repo.author || isMine(repo.author)).map((repo) => repo.name);
+            return list.filter((repo) => repo.author && repo.name).map((repo) => `${repo.author}/${repo.name}`);
         }
     } catch {
         // Fall through to the fallback list
@@ -231,20 +230,34 @@ function renderReadme(markdown, repo, file) {
 
 async function fetchProjects() {
     const [repos, pinned] = await Promise.all([fetchRepos(), fetchPinned()]);
+    const owned = new Set(repos.map((repo) => repo.full_name.toLowerCase()));
+    const hidden = new Set(HIDDEN.map((name) => name.toLowerCase()));
+    const contributed = await mapLimit(pinned.filter((name) => !owned.has(name.toLowerCase())), 6, async (name) => {
+        const repo = await github(`/repos/${name}`);
+        if (!repo || repo.private || hidden.has(repo.name.toLowerCase())) return null;
+        for (let page = 1; ; page++) {
+            const contributors = await github(`/repos/${repo.full_name}/contributors?per_page=100&page=${page}`) || [];
+            if (contributors.some((contributor) => contributor.login?.toLowerCase() === USER.toLowerCase())) return repo;
+            if (contributors.length < 100) return null;
+        }
+    });
+    repos.push(...contributed.filter(Boolean));
+    const pinRank = new Map(pinned.map((name, i) => [name.toLowerCase(), i]));
     console.log(`Found ${repos.length} public repos`);
 
     const results = await mapLimit(repos, 6, async (repo) => {
-        if (repo.size === 0) return null;
+        const isPinned = pinRank.has(repo.full_name.toLowerCase());
+        if (repo.size === 0 && !isPinned) return null;
 
         const file = await github(`/repos/${repo.full_name}/readme`);
-        if (!file?.content) {
+        if (!file?.content && !isPinned) {
             console.log(`  skip ${repo.name}: no README`);
             return null;
         }
 
-        const markdown = Buffer.from(file.content, "base64").toString("utf8");
+        const markdown = file?.content ? Buffer.from(file.content, "base64").toString("utf8") : "";
         const { blocks, chars } = readmeSubstance(markdown);
-        if (chars < MIN_README_CHARS || blocks.length < MIN_README_BLOCKS) {
+        if (!isPinned && (chars < MIN_README_CHARS || blocks.length < MIN_README_BLOCKS)) {
             console.log(`  skip ${repo.name}: README too short (${chars} chars, ${blocks.length} blocks)`);
             return null;
         }
@@ -252,24 +265,36 @@ async function fetchProjects() {
         return {
             ...repo,
             slug: repo.name.toLowerCase().replace(/[^a-z0-9._-]/g, "-"),
-            summary: repo.description || truncate(blocks.find((block) => block.length >= 60) || blocks[0], 155),
+            summary: repo.description || truncate(blocks.find((block) => block.length >= 60) || blocks[0] || "", 155),
             live: /^https?:\/\//i.test(repo.homepage || "") ? repo.homepage : null,
-            readmeHtml: renderReadme(markdown, repo, file)
+            readmeHtml: file ? renderReadme(markdown, repo, file) : "<p>No README available.</p>"
         };
     });
 
     // Pinned repos first (in profile order), then everything else newest first
-    const pinRank = new Map(pinned.map((name, i) => [name.toLowerCase(), i]));
-    const rankOf = (repo) => pinRank.get(repo.name.toLowerCase()) ?? Infinity;
+    const rankOf = (repo) => pinRank.get(repo.full_name.toLowerCase()) ?? Infinity;
+
+    const ownedSlugs = new Set(results.filter(Boolean).filter((repo) => owned.has(repo.full_name.toLowerCase())).map((repo) => repo.slug));
+    const usedSlugs = new Set();
 
     return results
         .filter(Boolean)
-        .map((repo) => ({ ...repo, pinned: pinRank.has(repo.name.toLowerCase()) }))
         .sort((a, b) => {
             const rankA = rankOf(a);
             const rankB = rankOf(b);
             if (rankA !== rankB) return rankA - rankB;
             return new Date(b.created_at) - new Date(a.created_at);
+        })
+        .map((repo) => {
+            let slug = repo.slug;
+            if (usedSlugs.has(slug) || (!owned.has(repo.full_name.toLowerCase()) && ownedSlugs.has(slug))) {
+                slug = `${repo.owner.login.toLowerCase()}-${slug}`;
+            }
+            let suffix = 2;
+            const base = slug;
+            while (usedSlugs.has(slug)) slug = `${base}-${suffix++}`;
+            usedSlugs.add(slug);
+            return { ...repo, slug, pinned: pinRank.has(repo.full_name.toLowerCase()) };
         });
 }
 
@@ -334,7 +359,9 @@ function projectPageHtml(repo) {
                 keywords: repo.topics?.length ? repo.topics.join(", ") : undefined,
                 dateCreated: repo.created_at,
                 dateModified: repo.pushed_at,
-                author: { "@type": "Person", name: AUTHOR, url: `${SITE}/` }
+                [repo.owner.login.toLowerCase() === USER.toLowerCase() ? "author" : "contributor"]: {
+                    "@type": "Person", name: AUTHOR, url: `${SITE}/`
+                }
             },
             {
                 "@type": "BreadcrumbList",
